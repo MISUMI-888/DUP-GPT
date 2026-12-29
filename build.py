@@ -2,7 +2,7 @@
 """DUP-GPT build, validation, global skill sync, and unsync script (stdlib only).
 
 Usage:
-    python -X utf8 build.py                              Generate dist/ (52 files) and validate.
+    python -X utf8 build.py                              Generate dist/ (70 files) and validate.
     python -X utf8 build.py --check                      Read-only check of dist/ against src/.
     python -X utf8 build.py --check --check-sync         Also verify synced global skill dirs.
     python -X utf8 build.py --sync [--persona ID]        Generate dist/ and safely sync global skills.
@@ -26,6 +26,8 @@ SRC_DIR = ROOT / "src"
 DIST_DIR = ROOT / "dist"
 
 PERSONAS: tuple[str, ...] = ("dejiko", "usada", "puchiko", "dup")
+TTS_SKILL_ID = "dup-irodori-tts"
+SYNC_TARGETS: tuple[str, ...] = (*PERSONAS, TTS_SKILL_ID)
 MANAGED_MARKER = ".dupgpt-managed"
 MANAGED_HEADER = "# Managed by DUP-GPT build.py --sync"
 
@@ -49,10 +51,18 @@ PERSONA_SRC_FILES: tuple[str, ...] = (
     "muse_avatar_prompt.md",
 )
 
+TTS_SKILL_SRC_FILES: tuple[str, ...] = (
+    "SKILL_body.md",
+    "references/voice-design-profiles.md",
+    "references/cpu-voice-gguf-guide.md",
+    "references/gpu-training-lora-si-guide.md",
+    "scripts/build_dup_voices_cpu.py",
+    "scripts/render_dup_dialogue.py",
+)
+
 SKILL_CLI_TARGETS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("antigravity", (".gemini", "config", "skills")),
     ("claude", (".claude", "skills")),
-    ("codex", (".codex", "skills")),
 )
 
 
@@ -68,6 +78,8 @@ def build_char_limits() -> dict[str, int]:
         limits[f"dist/muse_app/{persona}/SOUL.md"] = 16000
         limits[f"dist/muse_app/{persona}/setup_prompt.md"] = 16000
         limits[f"dist/muse_app/{persona}/avatar_prompt.md"] = 16000
+    for cli in ("antigravity", "claude", "codex"):
+        limits[f"dist/skills/{cli}/{TTS_SKILL_ID}/SKILL.md"] = 16000
     return limits
 
 
@@ -225,6 +237,23 @@ def compose_skill(
     return composed
 
 
+def compose_tts_skill(raw_skill_doc: str, label: str, require_disable_auto: bool = False) -> str:
+    raw_fm, _, body = split_frontmatter(raw_skill_doc, label)
+    fm_lines = raw_fm.split("\n")
+    if require_disable_auto and not any(line.startswith("disable-model-invocation:") for line in fm_lines):
+        insert_at = 1 if fm_lines and fm_lines[0].startswith("name:") else 0
+        fm_lines.insert(insert_at, "disable-model-invocation: true")
+    fm_joined = "\n".join(fm_lines)
+    composed = f"---\n{fm_joined}\n---\n\n{body}\n"
+    validate_skill_frontmatter(
+        composed,
+        label,
+        expected_name=TTS_SKILL_ID,
+        require_disable_auto=require_disable_auto,
+    )
+    return composed
+
+
 def expected_outputs(root: Path = ROOT) -> dict[Path, str]:
     src_dir = root / "src"
     lore = read_src(src_dir, "lore.md") + "\n"
@@ -289,6 +318,27 @@ def expected_outputs(root: Path = ROOT) -> dict[Path, str]:
         )
         outputs[f"dist/muse_app/{persona}/setup_prompt.md"] = muse_setup
         outputs[f"dist/muse_app/{persona}/avatar_prompt.md"] = muse_avatar
+
+    tts_src_dir = src_dir / "dup_irodori_tts"
+    for rel_name in TTS_SKILL_SRC_FILES:
+        if not (tts_src_dir / rel_name).is_file():
+            raise FileNotFoundError(f"Missing TTS skill source file: {tts_src_dir / rel_name}")
+
+    tts_skill_raw = read_src(tts_src_dir, "SKILL_body.md")
+    tts_extra_files = {
+        rel_name: read_src(tts_src_dir, rel_name) + "\n"
+        for rel_name in TTS_SKILL_SRC_FILES
+        if rel_name != "SKILL_body.md"
+    }
+    for cli in ("antigravity", "claude", "codex"):
+        tts_skill_rel = f"dist/skills/{cli}/{TTS_SKILL_ID}/SKILL.md"
+        outputs[tts_skill_rel] = compose_tts_skill(
+            tts_skill_raw,
+            tts_skill_rel,
+            require_disable_auto=(cli == "claude"),
+        )
+        for extra_rel, extra_content in tts_extra_files.items():
+            outputs[f"dist/skills/{cli}/{TTS_SKILL_ID}/{extra_rel}"] = extra_content
 
     for rel, content in outputs.items():
         if "\r" in content:
@@ -375,11 +425,11 @@ def check_dist(root: Path = ROOT) -> list[str]:
 
 def resolve_personas(selected: list[str] | None) -> tuple[str, ...]:
     if not selected:
-        return PERSONAS
+        return SYNC_TARGETS
     ordered: list[str] = []
     for p in selected:
-        if p not in PERSONAS:
-            raise ValueError(f"Unknown persona {p!r}; expected one of {PERSONAS}")
+        if p not in SYNC_TARGETS:
+            raise ValueError(f"Unknown target {p!r}; expected one of {SYNC_TARGETS}")
         if p not in ordered:
             ordered.append(p)
     return tuple(ordered)
@@ -388,7 +438,7 @@ def resolve_personas(selected: list[str] | None) -> tuple[str, ...]:
 def resolve_sync_pairs(
     root: Path,
     home: Path,
-    personas: tuple[str, ...] = PERSONAS,
+    personas: tuple[str, ...] = SYNC_TARGETS,
 ) -> list[tuple[Path, Path]]:
     pairs: list[tuple[Path, Path]] = []
     for persona in personas:
@@ -479,10 +529,15 @@ KNOWN_SKILL_REL_PATHS: frozenset[str] = frozenset(
         "SKILL.md",
         "references/lore.md",
         "references/eval-scenarios.md",
+        "references/voice-design-profiles.md",
+        "references/cpu-voice-gguf-guide.md",
+        "references/gpu-training-lora-si-guide.md",
+        "scripts/build_dup_voices_cpu.py",
+        "scripts/render_dup_dialogue.py",
         MANAGED_MARKER,
     }
 )
-KNOWN_SKILL_REL_DIRS: frozenset[str] = frozenset({"references"})
+KNOWN_SKILL_REL_DIRS: frozenset[str] = frozenset({"references", "scripts"})
 
 
 def find_unmanaged_entries(dst_dir: Path, expected_rels: set[str]) -> list[Path]:
@@ -506,7 +561,7 @@ def find_unmanaged_entries(dst_dir: Path, expected_rels: set[str]) -> list[Path]
 def check_sync(
     root: Path = ROOT,
     home: Path | None = None,
-    personas: tuple[str, ...] = PERSONAS,
+    personas: tuple[str, ...] = SYNC_TARGETS,
 ) -> list[str]:
     target_home = home or Path.home()
     issues: list[str] = []
@@ -542,7 +597,7 @@ def check_sync(
 def sync_skills(
     root: Path = ROOT,
     home: Path | None = None,
-    personas: tuple[str, ...] = PERSONAS,
+    personas: tuple[str, ...] = SYNC_TARGETS,
     force: bool = False,
 ) -> list[Path]:
     target_home = home or Path.home()
@@ -598,7 +653,7 @@ def sync_skills(
 def unsync_skills(
     root: Path = ROOT,
     home: Path | None = None,
-    personas: tuple[str, ...] = PERSONAS,
+    personas: tuple[str, ...] = SYNC_TARGETS,
     force: bool = False,
 ) -> list[Path]:
     target_home = home or Path.home()
@@ -654,9 +709,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--persona",
         action="append",
-        choices=PERSONAS,
+        choices=SYNC_TARGETS,
         default=None,
-        help="Target specific persona(s) for --sync, --unsync, or --check-sync (repeatable).",
+        help="Target specific skill(s) for --sync, --unsync, or --check-sync (repeatable).",
     )
     parser.add_argument("--force", action="store_true", help="Allow overwriting/removing unmanaged skill files.")
     parser.add_argument("--home", type=Path, default=None, help="Override home dir (for testing).")

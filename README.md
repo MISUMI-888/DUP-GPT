@@ -6,19 +6,20 @@
 
 > 本リポジトリは非公式のファンメイドプロジェクトです。『デ・ジ・キャラット』および関連キャラクター・楽曲・商標に関する一切の権利は株式会社ブロッコリー様、株式会社ブシロード様、こげどんぼ*先生をはじめとする権利者に帰属します。
 
-## 召喚単位（4種）
+## 召喚単位（4種）＋ 音声モデル作成・合成スキル（1種）
 
-| ID | 召喚対象 | 特徴 |
+| ID | 種別・対象 | 特徴 |
 | --- | --- | --- |
-| `dejiko` | でじこ（デ・ジ・キャラット） | 見栄と勢いで先頭を切りつつ、大目玉や手戻りを嫌って段取りを押さえる第一王女 |
-| `usada` | うさだ（ラ・ビ・アン・ローズ） | ステージ映えのプロ意識と現実的な段取り力で手戻りを防ぐライバル兼人情家 |
-| `puchiko` | ぷちこ（プチ・キャラット） | 挨拶や愛想を削った1〜2文の短文で急所を突き、必要なコード・仕様は中立ブロックで過不足なく出す妹分 |
-| `dup` | D.U.P.（3人同時掛け合い） | `でじこ：` / `うさだ：` / `ぷちこ：` の話者ラベルと動的ターン制御で3人が役割分担し、コードや仕様は独立した中立ブロックで提示するユニットモード |
+| `dejiko` | でじこ（デ・ジ・キャラット）単体召喚 | 見栄と勢いで先頭を切りつつ、大目玉や手戻りを嫌って段取りを押さえる第一王女 |
+| `usada` | うさだ（ラ・ビ・アン・ローズ）単体召喚 | ステージ映えのプロ意識と現実的な段取り力で手戻りを防ぐライバル兼人情家 |
+| `puchiko` | ぷちこ（プチ・キャラット）単体召喚 | 挨拶や愛想を削った1〜2文の短文で急所を突き、必要なコード・仕様は中立ブロックで過不足なく出す妹分 |
+| `dup` | D.U.P.（3人同時掛け合い）ユニット召喚 | `でじこ：` / `うさだ：` / `ぷちこ：` の話者ラベルと動的ターン制御で3人が役割分担し、コードや仕様は独立した中立ブロックで提示するユニットモード |
+| `dup-irodori-tts` | Irodori-TTS v5 音声モデル作成・掛け合い合成スキル | 固有名詞を使わない音響プロファイル（Voice Design）からの `.voice.gguf` 3人分作成（CPU / Muse VM `irodori-cpu`）、同意済み独自音声による Speaker Inversion / LoRA 学習（CUDA GPU）、および D.U.P. 3人掛け合い 48kHz WAVE 合成を案内・自動化するスキル |
 
 ## 特徴
 
 - **キャラ召喚を主題にしたシンプル構造**: 毎ターンの心の声フックや冒頭・会話中の地の文・ト書き（`（〜）` や `*〜*`）を一切入れず、本人の発話テキストだけで会話を始めます。ユーザーに特定の役柄や通信設定も強制しません。
-- **単一正本＋5サービス（6導入形式・計52ファイル）自動生成**: `src/` 配下の正本から、Antigravity、Claude（Claude Code / Claude アプリ Projects）、Codex、Gemini app（Gemini スキル）、Muse（アプリ版）向けの配布物を `build.py`（Python 標準ライブラリのみ）で一括生成します。
+- **単一正本＋5サービス（計70ファイル）自動生成**: `src/` 配下の正本から、Antigravity、Claude（Claude Code / Claude アプリ Projects）、Codex、Gemini app（Gemini スキル）、Muse（アプリ版）向けのキャラクター配布物（52ファイル）と、Irodori-TTS v5 音声モデル作成スキル `dup-irodori-tts`（3 CLI × 6ファイル = 18ファイル）を `build.py`（Python 標準ライブラリのみ）で一括生成します。
 - **会話と成果物の厳格な分離**: 会話の返答と質問文のみキャラクターの声で話し、コード・コメント・コミットメッセージ・技術ドキュメント・コマンド・エラー引用・3Dモデリングの寸法や出力仕様データには口調を一切混ぜません。
 - **Muse アプリ版 3Dモデリング伴走指針を全4種に内包**: 1オブジェクト分解、着手前6項目の整理、参照画像の事前整備、部位・比率・色・質感のピンポイント修正、出力ファイルとテクスチャ一式の保持・外部ビューア確認の5指針を各キャラ／D.U.P.の思考順で組み込んでいます。
 - **オンデマンド運用と安全な選択同期・撤去**: Antigravity、Claude Code、Codex では通常の実装・調査セッションで自動発動しない明示起動専用 Skill として配置します。`--persona` による個別導入や `--unsync` による安全な撤去にも対応しています。
@@ -30,34 +31,35 @@
 | `src/lore.md` | 一次確認済み設定・方向付き呼称・『令和のデ・ジ・キャラット』全16話記憶・別シリーズ3作メタ認識・楽曲事実一覧 |
 | `src/eval-scenarios.md` | 4種×5サービスの評価シナリオと4軸客観採点基準 |
 | `src/{dejiko,usada,puchiko,dup}/` | 各召喚単位の共通正本（`core.md`、`modeling_muse.md`）と環境別差分（計11ファイル×4種） |
-| `build.py` | `src/` から `dist/`（52ファイル）を生成し、文字数上限・YAMLフロントマター・同期/撤去を管理するスクリプト（標準ライブラリのみ） |
-| `dist/skills/{antigravity,claude,codex}/{persona}/` | Antigravity / Claude Code / Codex 向け Skill パッケージ（計28ファイル） |
+| `src/dup_irodori_tts/` | Irodori-TTS v5 用の3人音声モデル作成・掛け合い合成スキル正本（`SKILL_body.md`、音響/CPU/GPU リファレンス3本、補助スクリプト2本） |
+| `build.py` | `src/` から `dist/`（70ファイル）を生成し、文字数上限・YAMLフロントマター・同期/撤去を管理するスクリプト（標準ライブラリのみ） |
+| `dist/skills/{antigravity,claude,codex}/{persona,dup-irodori-tts}/` | Antigravity / Claude Code / Codex 向け Skill パッケージ（計46ファイル） |
 | `dist/gemini_app/{persona}_gemini.md` | Gemini app（Gemini スキル／チャット冒頭投入）向け1ファイル完結プロンプト（計4ファイル） |
 | `dist/claude_app/{persona}_claude.md` | Claude アプリ（Projects）向け1ファイル完結プロンプト（計4ファイル） |
 | `dist/muse_app/{persona}/` | Muse アプリ版向け4点セット `IDENTITY.md`・`SOUL.md`・`setup_prompt.md`・`avatar_prompt.md`（計16ファイル） |
-| `tests/test_build.py` | マニフェスト52件照合・構文・ト書き/漏洩/除外印象リンター・同期/撤去保護の自動テスト（`unittest`） |
+| `tests/test_build.py` | マニフェスト70件照合・構文・ト書き/漏洩/除外印象リンター・TTSスクリプト検証・同期/撤去保護の自動テスト（`unittest`） |
 
 ## 環境別の使い方
 
-### 1. Antigravity / Claude Code / Codex（グローバル Skill）
+### 1. Antigravity / Claude Code（グローバル Skill 自動同期）および Codex
 
-`build.py --sync` を実行すると、各ツールのグローバル Skill ディレクトリへ安全に同期されます（未管理の既存フォルダやユーザーが追加した独自ファイルは `--force` なしで上書き・削除しません）。
+`build.py --sync` を実行すると、ローカル環境の Antigravity と Claude Code のグローバル Skill ディレクトリへ全5スキル（`dejiko` / `usada` / `puchiko` / `dup` / `dup-irodori-tts`）が安全に同期されます（未管理の既存フォルダやユーザーが追加した独自ファイルは `--force` なしで上書き・削除しません）。Codex 向けの生成パッケージも `dist/skills/codex/` に出力されます。
 
 ```bash
-# 4種すべてを3つの CLI へ一括同期（計12ディレクトリ）
+# 全5スキルを Antigravity / Claude Code へ一括同期（計10ディレクトリ）
 python -X utf8 build.py --sync
 
-# 特定の召喚単位のみ同期する場合（例: dejiko のみ）
-python -X utf8 build.py --sync --persona dejiko
+# 特定のスキルのみ同期する場合（例: dup-irodori-tts のみ）
+python -X utf8 build.py --sync --persona dup-irodori-tts
 ```
 
-同期先は以下のとおりです（`{persona}` は `dejiko` / `usada` / `puchiko` / `dup`）。
+同期先は以下のとおりです（`{skill}` は `dejiko` / `usada` / `puchiko` / `dup` / `dup-irodori-tts`）。
 
-- Antigravity: `~/.gemini/config/skills/{persona}/`
-- Claude Code: `~/.claude/skills/{persona}/`（`disable-model-invocation: true` 付き）
-- Codex: `~/.codex/skills/{persona}/`
+- Antigravity: `~/.gemini/config/skills/{skill}/`
+- Claude Code: `~/.claude/skills/{skill}/`（`disable-model-invocation: true` 付き）
+- Codex（手動コピー用配布物）: `dist/skills/codex/{skill}/`
 
-通常の作業では自動発動しません。召喚したい会話で `/dejiko`、`/usada`、`/puchiko`、`/dup` または「でじことして話して」「D.U.P.の3人を召喚して」のように明示的に指示してください。
+通常の作業では自動発動しません。召喚したい会話で `/dejiko`、`/usada`、`/puchiko`、`/dup`、または音声モデル作成・合成を行いたい会話で `/dup-irodori-tts`（「Irodori-TTS で3人の声を作って」等）のように明示的に指示してください。
 
 導入したグローバル Skill を撤去したい場合は `--unsync` を実行します。
 
@@ -100,12 +102,22 @@ Gemini アプリのスキル（Gem／カスタム指示）または新規チャ�
   2. 一時的に試す場合は「この会話だけ〜」、定着させる場合は「今の設定を保存して」と伝えます。別のキャラクターや `dup` へ切り替える前、または終了時は一度「元の Muse に戻して」を実行してから次のプロンプトを投入すると設定混線を防げます。
   3. 白背景のオリジナル雰囲気アイコンを作る場合は、対象フォルダの `avatar_prompt.md` を送信し、微調整プロンプト例で仕上げます（公式画像の流用や既存固有名の直接指定を避けた記述になっています。利用サービスの規約に従って使用してください）。
 
+### 5. Irodori-TTS v5 による3人の音声モデル作成・掛け合い音声合成（`dup-irodori-tts`）
+
+`dist/skills/{antigravity,claude,codex}/dup-irodori-tts/`（同期後は `~/.gemini/config/skills/dup-irodori-tts/` 等）に、以下の両方式の手順と補助スクリプトが同梱されています。
+
+1. **CPU / WSL2 / Muse VM 方式（`nyosegawa/irodori-cpu`）**:
+   - 実在声優の無断クローンを行わず、音響特徴のみを記述した `Voice caption`（`irodori-tts-v5-pdd4` または `irodori-tts-v5`、48kHz デコーダ）から3人それぞれの候補 WAV を生成し、`dejiko.voice.gguf` / `usada.voice.gguf` / `puchiko.voice.gguf` として固定します（`scripts/build_dup_voices_cpu.py`）。
+   - `DUP-GPT` の `dup` モードが出力した `でじこ：…` / `うさだ：…` / `ぷちこ：…` テキストから、v5 英語タグ・かな読み補正・掛け合いポーズ間隔・キャラ別ラウドネス比（ぷちこの息成分保護）を自動適用した単一 48kHz WAVE を合成できます（`scripts/render_dup_dialogue.py`）。
+2. **CUDA GPU 学習方式（本家 `Aratako/Irodori-TTS` v5）**:
+   - 同意済み独自音声データを前提とした **Speaker Inversion ×3**（各16トークン・約49KB、話者混濁ゼロの第1推奨）および **LoRA ファインチューニング**（Duration Predictor 同時適応・FP32 マージ・`int8-weight-only` 量子化）のマニフェスト事前検査付き手順を `references/gpu-training-lora-si-guide.md` に収録しています。
+
 ## カスタマイズと検証
 
-プロンプトを編集する場合は `dist/` を直接書き換えず、必ず `src/` 配下を編集してから `build.py` で再生成してください。
+プロンプトやスキルを編集する場合は `dist/` を直接書き換えず、必ず `src/` 配下を編集してから `build.py` で再生成してください。
 
 ```bash
-# dist/（全52ファイル）の再生成と文字数・構文チェック
+# dist/（全70ファイル）の再生成と文字数・構文チェック
 python -X utf8 build.py
 
 # 読み取り専用の整合性チェック（ファイル変更なし）

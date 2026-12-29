@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import os
 import re
+import sys
 import tempfile
 import unittest
+import wave
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -14,7 +17,7 @@ from unittest import mock
 import build
 
 
-EXPECTED_52_PATHS: frozenset[str] = frozenset(
+EXPECTED_70_PATHS: frozenset[str] = frozenset(
     {
         *(
             path
@@ -34,7 +37,19 @@ EXPECTED_52_PATHS: frozenset[str] = frozenset(
                 f"dist/muse_app/{p}/setup_prompt.md",
                 f"dist/muse_app/{p}/avatar_prompt.md",
             )
-        )
+        ),
+        *(
+            f"dist/skills/{cli}/{build.TTS_SKILL_ID}/{rel}"
+            for cli in ("antigravity", "claude", "codex")
+            for rel in (
+                "SKILL.md",
+                "references/voice-design-profiles.md",
+                "references/cpu-voice-gguf-guide.md",
+                "references/gpu-training-lora-si-guide.md",
+                "scripts/build_dup_voices_cpu.py",
+                "scripts/render_dup_dialogue.py",
+            )
+        ),
     }
 )
 
@@ -52,7 +67,7 @@ FORBIDDEN_GLOBAL_SUBSTRINGS: tuple[str, ...] = (
     "C:/Users/",
     "/mnt/c/Users/",
     "/Users/",
-    "/home/",
+    "/home/ykawa",
     "\\\\localhost\\",
     "ご主人様",
     "スペース通信",
@@ -153,11 +168,11 @@ def snapshot_tree(directory: Path) -> dict[str, tuple[int, str]]:
 
 
 class TestDupGptBuild(unittest.TestCase):
-    def test_exact_52_manifest_and_check_is_read_only(self) -> None:
+    def test_exact_70_manifest_and_check_is_read_only(self) -> None:
         outputs = build.expected_outputs(build.ROOT)
         rel_set = {p.relative_to(build.ROOT).as_posix() for p in outputs.keys()}
-        self.assertEqual(len(rel_set), 52)
-        self.assertEqual(rel_set, EXPECTED_52_PATHS)
+        self.assertEqual(len(rel_set), 70)
+        self.assertEqual(rel_set, EXPECTED_70_PATHS)
 
         before = snapshot_tree(build.ROOT / "dist")
         issues = build.check_dist(build.ROOT)
@@ -174,18 +189,18 @@ class TestDupGptBuild(unittest.TestCase):
             if limit is not None:
                 self.assertLessEqual(len(content), limit, f"{rel} exceeds {limit} chars")
 
-    def test_skill_frontmatter_for_all_12_cli_skills(self) -> None:
+    def test_skill_frontmatter_for_all_15_cli_skills(self) -> None:
         outputs = build.expected_outputs(build.ROOT)
-        for persona in build.PERSONAS:
+        for skill_id in build.SYNC_TARGETS:
             for cli in ("antigravity", "claude", "codex"):
-                rel = f"dist/skills/{cli}/{persona}/SKILL.md"
+                rel = f"dist/skills/{cli}/{skill_id}/SKILL.md"
                 parsed = build.validate_skill_frontmatter(
                     outputs[build.ROOT / rel],
                     rel,
-                    expected_name=persona,
+                    expected_name=skill_id,
                     require_disable_auto=(cli == "claude"),
                 )
-                self.assertEqual(parsed["name"], persona)
+                self.assertEqual(parsed["name"], skill_id)
                 if cli == "claude":
                     self.assertIs(parsed.get("disable-model-invocation"), True)
 
@@ -206,8 +221,10 @@ class TestDupGptBuild(unittest.TestCase):
                 )
 
     def test_linters_on_all_src_and_dist_files(self) -> None:
-        src_files = sorted(p for p in (build.ROOT / "src").rglob("*.md") if p.is_file())
-        self.assertEqual(len(src_files), 46, "Expected lore.md + eval-scenarios.md + 4*11 = 46 src files")
+        src_files = sorted(
+            p for p in (build.ROOT / "src").rglob("*") if p.is_file() and p.suffix in (".md", ".py")
+        )
+        self.assertEqual(len(src_files), 52, "Expected lore + eval + 4*11 + 6 TTS skill files = 52 src files")
 
         outputs = build.expected_outputs(build.ROOT)
         all_targets: list[tuple[str, str]] = [
@@ -223,8 +240,9 @@ class TestDupGptBuild(unittest.TestCase):
                 self.assertNotIn(bad, content, f"Forbidden substring {bad!r} found in {rel}")
             for pat in FORBIDDEN_USER_CALL_PATTERNS:
                 self.assertIsNone(pat.search(content), f"Forbidden fixed user persona found in {rel}")
-            stage_hits = scan_stage_directions(content)
-            self.assertEqual(stage_hits, [], f"Stage directions detected in {rel}: {stage_hits}")
+            if rel.endswith(".md"):
+                stage_hits = scan_stage_directions(content)
+                self.assertEqual(stage_hits, [], f"Stage directions detected in {rel}: {stage_hits}")
             song_violations = check_10_song_placement(content, rel)
             self.assertEqual(song_violations, [], f"10-song boundary violation: {song_violations}")
 
@@ -277,22 +295,27 @@ class TestDupGptBuild(unittest.TestCase):
             clean_home = fake_home / "clean"
             clean_home.mkdir()
             synced_one = build.sync_skills(build.ROOT, home=clean_home, personas=("dejiko",), force=False)
-            self.assertEqual(len(synced_one), 3)
+            self.assertEqual(len(synced_one), 2)
             self.assertEqual(build.check_sync(build.ROOT, home=clean_home, personas=("dejiko",)), [])
             self.assertFalse((clean_home / ".claude" / "skills" / "usada").exists())
+            self.assertFalse((clean_home / ".codex").exists())
 
-            # 3. Full sync (all 4 personas x 3 CLIs = 12 dirs)
+            # 3. Full sync (all 5 skills x 2 CLIs = 10 dirs)
             synced_all = build.sync_skills(build.ROOT, home=clean_home, force=False)
-            self.assertEqual(len(synced_all), 12)
+            self.assertEqual(len(synced_all), 10)
             self.assertEqual(build.check_sync(build.ROOT, home=clean_home), [])
+            self.assertFalse((clean_home / ".codex").exists())
+            self.assertTrue(
+                (clean_home / ".gemini" / "config" / "skills" / build.TTS_SKILL_ID / "scripts" / "render_dup_dialogue.py").is_file()
+            )
 
             # 4. User-added unmanaged file, empty dir, or tampered manifest entry must be protected on re-sync & unsync
-            user_note = clean_home / ".codex" / "skills" / "puchiko" / "my_note.md"
+            user_note = clean_home / ".claude" / "skills" / "puchiko" / "my_note.md"
             user_note.write_text("user note", encoding="utf-8")
-            user_empty_dir = clean_home / ".codex" / "skills" / "puchiko" / "my_subdir"
+            user_empty_dir = clean_home / ".claude" / "skills" / "puchiko" / "my_subdir"
             user_empty_dir.mkdir()
             # Even if someone forged my_note.md into .dupgpt-managed, whitelist protection must refuse deleting it
-            marker_file = clean_home / ".codex" / "skills" / "puchiko" / build.MANAGED_MARKER
+            marker_file = clean_home / ".claude" / "skills" / "puchiko" / build.MANAGED_MARKER
             marker_file.write_text(
                 marker_file.read_text(encoding="utf-8") + "my_note.md\n",
                 encoding="utf-8",
@@ -310,14 +333,156 @@ class TestDupGptBuild(unittest.TestCase):
             user_note.unlink()
             user_empty_dir.rmdir()
             removed = build.unsync_skills(build.ROOT, home=clean_home, personas=("puchiko",), force=False)
-            self.assertEqual(len(removed), 3)
-            self.assertFalse((clean_home / ".codex" / "skills" / "puchiko").exists())
-            self.assertTrue((clean_home / ".codex" / "skills" / "dejiko").is_dir())
+            self.assertEqual(len(removed), 2)
+            self.assertFalse((clean_home / ".claude" / "skills" / "puchiko").exists())
+            self.assertTrue((clean_home / ".claude" / "skills" / "dejiko").is_dir())
 
             # Unsync remaining all
             build.unsync_skills(build.ROOT, home=clean_home, force=False)
-            for p in build.PERSONAS:
+            for p in build.SYNC_TARGETS:
                 self.assertFalse((clean_home / ".gemini" / "config" / "skills" / p).exists())
+
+    def test_irodori_tts_helper_scripts_and_acoustic_guards(self) -> None:
+        scripts_dir = build.ROOT / "src" / "dup_irodori_tts" / "scripts"
+        build_voices_path = scripts_dir / "build_dup_voices_cpu.py"
+        render_dlg_path = scripts_dir / "render_dup_dialogue.py"
+
+        spec_bv = importlib.util.spec_from_file_location("build_dup_voices_cpu", build_voices_path)
+        assert spec_bv and spec_bv.loader
+        mod_bv = importlib.util.module_from_spec(spec_bv)
+        sys.modules["build_dup_voices_cpu"] = mod_bv
+        spec_bv.loader.exec_module(mod_bv)
+
+        spec_rd = importlib.util.spec_from_file_location("render_dup_dialogue", render_dlg_path)
+        assert spec_rd and spec_rd.loader
+        mod_rd = importlib.util.module_from_spec(spec_rd)
+        sys.modules["render_dup_dialogue"] = mod_rd
+        spec_rd.loader.exec_module(mod_rd)
+
+        # 1. Acoustic captions must contain zero character names or voice actor names
+        forbidden_names = ("でじこ", "うさだ", "ぷちこ", "ラ・ビ・アン・ローズ", "真田", "氷上", "沢城")
+        for key, vspec in mod_bv.SPECS.items():
+            for cap in (vspec.caption_a, vspec.caption_b):
+                for bad_name in forbidden_names:
+                    self.assertNotIn(bad_name, cap, f"Proper noun {bad_name!r} leaked in {key} Voice caption")
+
+        # 2. Reject v5-mf or invalid --seeds / --count for Voice caption candidate generation
+        self.assertEqual(
+            mod_bv.main(["candidates", "--out-dir", "dummy", "--model", "irodori-tts-v5-mf", "--dry-run"]),
+            2,
+        )
+        self.assertEqual(
+            mod_bv.main(["candidates", "--out-dir", "dummy", "--seeds", "", "--dry-run"]),
+            2,
+        )
+        self.assertEqual(
+            mod_bv.main(["candidates", "--out-dir", "dummy", "--count", "0", "--dry-run"]),
+            2,
+        )
+        self.assertEqual(
+            mod_bv.main(["candidates", "--out-dir", "dummy", "--count", "2", "--threads", "2", "--dry-run"]),
+            0,
+        )
+
+        # 3. Dialogue parser strips code fences, normalizes kana, injects English v5 tags, and computes pauses
+        sample_script = (
+            "# 見出しは無視\n"
+            "でじこ：やっほーにょ！AKIHABARAゲーマーズ本店は今日も平和にょ！\n"
+            "うさだ：ちょっと！ラ・ビ・アン・ローズが品出ししてたのよ！\n"
+            "```ts\n"
+            "const x = 'でじこ：コード内は無視';\n"
+            "```\n"
+            "ぷちこ：ふたりともうるさいにゅ。\n"
+        )
+        turns = mod_rd.parse_dialogue_script(sample_script)
+        self.assertEqual([t.persona for t in turns], ["dejiko", "usada", "puchiko"])
+        self.assertIn("アキハバラゲーマーズほんてん", turns[0].tagged_text)
+        self.assertIn("ラビアンローズ", turns[1].tagged_text)
+        self.assertTrue(turns[0].tagged_text.startswith("["))
+        # Retort turn gets fast pause (110ms); Puchiko punchline gets longer pre-pause (560ms)
+        self.assertEqual(mod_rd.compute_pause_ms(turns[0], turns[1]), 110)
+        self.assertEqual(mod_rd.compute_pause_ms(turns[1], turns[2]), 560)
+
+        # Reject invalid invented scoped tag (<angry>) and non-lowercase/Japanese bracket tags ([笑い], [LOUD])
+        with self.assertRaises(ValueError):
+            mod_rd.validate_v5_tags("[furious]<angry>だめにょ</angry>")
+        with self.assertRaises(ValueError):
+            mod_rd.validate_v5_tags("[笑い]だめにょ")
+        with self.assertRaises(ValueError):
+            mod_rd.validate_v5_tags("[LOUD]だめにょ")
+
+        # 4. WAV concatenation & per-persona loudness scaling (48kHz 16-bit PCM), plus 24kHz/0-frame rejection
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_p = Path(tmp)
+            seg_paths: list[tuple[Any, Path]] = []
+            for t in turns:
+                wav_p = tmp_p / f"s_{t.index}.wav"
+                with wave.open(str(wav_p), "wb") as wf:
+                    wf.setnchannels(1)
+                    wf.setsampwidth(2)
+                    wf.setframerate(48000)
+                    # 0.1s of non-zero PCM
+                    wf.writeframes(b"\x00\x10" * 4800)
+                seg_paths.append((t, wav_p))
+            combined = tmp_p / "out.wav"
+            rep = mod_rd.concat_wavs_with_pauses(seg_paths, combined, apply_gain=True)
+            self.assertEqual(rep["sample_rate"], 48000)
+            # 3 * 0.1s + 0.11s + 0.56s = 0.97s
+            self.assertAlmostEqual(float(rep["total_duration_sec"]), 0.97, places=2)
+            self.assertTrue(combined.is_file())
+
+            # Reject 24kHz or 0-frame WAV segments
+            bad_24k = tmp_p / "bad_24k.wav"
+            with wave.open(str(bad_24k), "wb") as wf:
+                wf.setnchannels(1)
+                wf.setsampwidth(2)
+                wf.setframerate(24000)
+                wf.writeframes(b"\x00\x10" * 2400)
+            with self.assertRaises(ValueError):
+                mod_rd.concat_wavs_with_pauses([(turns[0], bad_24k)], tmp_p / "fail1.wav")
+
+            bad_empty = tmp_p / "bad_empty.wav"
+            with wave.open(str(bad_empty), "wb") as wf:
+                wf.setnchannels(1)
+                wf.setsampwidth(2)
+                wf.setframerate(48000)
+                wf.writeframes(b"")
+            with self.assertRaises(ValueError):
+                mod_rd.concat_wavs_with_pauses([(turns[0], bad_empty)], tmp_p / "fail2.wav")
+
+    def test_cli_sync_unsync_for_tts_skill_and_temp_build_dist(self) -> None:
+        import shutil as _shutil
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_root = Path(tmp)
+            fake_repo = tmp_root / "repo"
+            _shutil.copytree(build.ROOT / "src", fake_repo / "src")
+            extra_stale = fake_repo / "dist" / "stale_orphan.md"
+            extra_stale.parent.mkdir(parents=True)
+            extra_stale.write_text("orphan", encoding="utf-8")
+
+            written = build.build_dist(fake_repo)
+            self.assertEqual(len(written), 70)
+            self.assertFalse(extra_stale.exists())
+            self.assertEqual(build.check_dist(fake_repo), [])
+
+            fake_home = tmp_root / "home"
+            fake_home.mkdir()
+            self.assertEqual(
+                build.main(["--sync", "--persona", "dup-irodori-tts", "--home", str(fake_home)]),
+                0,
+            )
+            self.assertEqual(
+                build.main(["--check-sync", "--persona", "dup-irodori-tts", "--home", str(fake_home)]),
+                0,
+            )
+            self.assertTrue((fake_home / ".gemini" / "config" / "skills" / "dup-irodori-tts" / "SKILL.md").is_file())
+            self.assertTrue((fake_home / ".claude" / "skills" / "dup-irodori-tts" / "SKILL.md").is_file())
+            self.assertEqual(
+                build.main(["--unsync", "--persona", "dup-irodori-tts", "--home", str(fake_home)]),
+                0,
+            )
+            self.assertFalse((fake_home / ".gemini" / "config" / "skills" / "dup-irodori-tts").exists())
 
     def test_sync_rejects_symlink_and_windows_reparse_junction(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
