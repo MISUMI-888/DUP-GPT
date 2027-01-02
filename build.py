@@ -2,7 +2,7 @@
 """DUP-GPT build, validation, global skill sync, and unsync script (stdlib only).
 
 Usage:
-    python -X utf8 build.py                              Generate dist/ (70 files) and validate.
+    python -X utf8 build.py                              Generate dist/ (83 files) and validate.
     python -X utf8 build.py --check                      Read-only check of dist/ against src/.
     python -X utf8 build.py --check --check-sync         Also verify synced global skill dirs.
     python -X utf8 build.py --sync [--persona ID]        Generate dist/ and safely sync global skills.
@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parent
 SRC_DIR = ROOT / "src"
 DIST_DIR = ROOT / "dist"
 
-PERSONAS: tuple[str, ...] = ("dejiko", "usada", "puchiko", "dup")
+PERSONAS: tuple[str, ...] = ("dejiko", "usada", "puchiko", "dup", "gema")
 TTS_SKILL_ID = "dup-irodori-tts"
 SYNC_TARGETS: tuple[str, ...] = (*PERSONAS, TTS_SKILL_ID)
 MANAGED_MARKER = ".dupgpt-managed"

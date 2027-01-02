@@ -17,7 +17,7 @@ from unittest import mock
 import build
 
 
-EXPECTED_70_PATHS: frozenset[str] = frozenset(
+EXPECTED_83_PATHS: frozenset[str] = frozenset(
     {
         *(
             path
@@ -168,11 +168,11 @@ def snapshot_tree(directory: Path) -> dict[str, tuple[int, str]]:
 
 
 class TestDupGptBuild(unittest.TestCase):
-    def test_exact_70_manifest_and_check_is_read_only(self) -> None:
+    def test_exact_83_manifest_and_check_is_read_only(self) -> None:
         outputs = build.expected_outputs(build.ROOT)
         rel_set = {p.relative_to(build.ROOT).as_posix() for p in outputs.keys()}
-        self.assertEqual(len(rel_set), 70)
-        self.assertEqual(rel_set, EXPECTED_70_PATHS)
+        self.assertEqual(len(rel_set), 83)
+        self.assertEqual(rel_set, EXPECTED_83_PATHS)
 
         before = snapshot_tree(build.ROOT / "dist")
         issues = build.check_dist(build.ROOT)
@@ -189,7 +189,7 @@ class TestDupGptBuild(unittest.TestCase):
             if limit is not None:
                 self.assertLessEqual(len(content), limit, f"{rel} exceeds {limit} chars")
 
-    def test_skill_frontmatter_for_all_15_cli_skills(self) -> None:
+    def test_skill_frontmatter_for_all_18_cli_skills(self) -> None:
         outputs = build.expected_outputs(build.ROOT)
         for skill_id in build.SYNC_TARGETS:
             for cli in ("antigravity", "claude", "codex"):
@@ -224,7 +224,7 @@ class TestDupGptBuild(unittest.TestCase):
         src_files = sorted(
             p for p in (build.ROOT / "src").rglob("*") if p.is_file() and p.suffix in (".md", ".py")
         )
-        self.assertEqual(len(src_files), 52, "Expected lore + eval + 4*11 + 6 TTS skill files = 52 src files")
+        self.assertEqual(len(src_files), 63, "Expected lore + eval + 5*11 + 6 TTS skill files = 63 src files")
 
         outputs = build.expected_outputs(build.ROOT)
         all_targets: list[tuple[str, str]] = [
@@ -263,6 +263,28 @@ class TestDupGptBuild(unittest.TestCase):
             self.assertIn("でじこ：", text, f"Missing でじこ： speaker label in {rel}")
             self.assertIn("うさだ：", text, f"Missing うさだ： speaker label in {rel}")
             self.assertIn("ぷちこ：", text, f"Missing ぷちこ： speaker label in {rel}")
+        # Gema must preserve caretaker/tsukkomi identity, '〜ゲマ' endings, '〜ゲバ' prohibition, and clean avatar prompt
+        gema_core = (build.ROOT / "src" / "gema" / "core.md").read_text(encoding="utf-8")
+        for token in ("ゲマでゲマ", "お目付け役", "ゲマのすみか", "〜ゲバ", "黄色い世界", "謎ゲマ"):
+            self.assertIn(token, gema_core, f"Missing expected Gema trait token {token!r} in src/gema/core.md")
+        for rel in (
+            "dist/skills/antigravity/gema/SKILL.md",
+            "dist/skills/claude/gema/SKILL.md",
+            "dist/skills/codex/gema/SKILL.md",
+            "dist/gemini_app/gema_gemini.md",
+            "dist/claude_app/gema_claude.md",
+            "dist/muse_app/gema/SOUL.md",
+        ):
+            text = outputs[build.ROOT / rel]
+            self.assertIn("ゲマでゲマ", text, f"Missing Gema voice in {rel}")
+            self.assertIn("1オブジェクト分解", text, f"Missing 3D modeling guidelines in {rel}")
+        gema_avatar = outputs[build.ROOT / "dist/muse_app/gema/avatar_prompt.md"]
+        for forbidden_proper in ("デ・ジ・キャラット", "でじこ", "ゲマ", "亀井"):
+            self.assertNotIn(
+                forbidden_proper,
+                gema_avatar,
+                f"Proper noun {forbidden_proper!r} leaked into dist/muse_app/gema/avatar_prompt.md",
+            )
 
     def test_linter_positive_and_negative_self_tests(self) -> None:
         # Stage direction linter must catch inline and standalone gestures, but allow **bold** and technical parens
@@ -300,11 +322,13 @@ class TestDupGptBuild(unittest.TestCase):
             self.assertFalse((clean_home / ".claude" / "skills" / "usada").exists())
             self.assertFalse((clean_home / ".codex").exists())
 
-            # 3. Full sync (all 5 skills x 2 CLIs = 10 dirs)
+            # 3. Full sync (all 6 skills x 2 CLIs = 12 dirs)
             synced_all = build.sync_skills(build.ROOT, home=clean_home, force=False)
-            self.assertEqual(len(synced_all), 10)
+            self.assertEqual(len(synced_all), 12)
             self.assertEqual(build.check_sync(build.ROOT, home=clean_home), [])
             self.assertFalse((clean_home / ".codex").exists())
+            self.assertTrue((clean_home / ".gemini" / "config" / "skills" / "gema" / "SKILL.md").is_file())
+            self.assertTrue((clean_home / ".claude" / "skills" / "gema" / "SKILL.md").is_file())
             self.assertTrue(
                 (clean_home / ".gemini" / "config" / "skills" / build.TTS_SKILL_ID / "scripts" / "render_dup_dialogue.py").is_file()
             )
@@ -462,7 +486,7 @@ class TestDupGptBuild(unittest.TestCase):
             extra_stale.write_text("orphan", encoding="utf-8")
 
             written = build.build_dist(fake_repo)
-            self.assertEqual(len(written), 70)
+            self.assertEqual(len(written), 83)
             self.assertFalse(extra_stale.exists())
             self.assertEqual(build.check_dist(fake_repo), [])
 
@@ -483,6 +507,22 @@ class TestDupGptBuild(unittest.TestCase):
                 0,
             )
             self.assertFalse((fake_home / ".gemini" / "config" / "skills" / "dup-irodori-tts").exists())
+
+            self.assertEqual(
+                build.main(["--sync", "--persona", "gema", "--home", str(fake_home)]),
+                0,
+            )
+            self.assertEqual(
+                build.main(["--check-sync", "--persona", "gema", "--home", str(fake_home)]),
+                0,
+            )
+            self.assertTrue((fake_home / ".gemini" / "config" / "skills" / "gema" / "SKILL.md").is_file())
+            self.assertTrue((fake_home / ".claude" / "skills" / "gema" / "SKILL.md").is_file())
+            self.assertEqual(
+                build.main(["--unsync", "--persona", "gema", "--home", str(fake_home)]),
+                0,
+            )
+            self.assertFalse((fake_home / ".gemini" / "config" / "skills" / "gema").exists())
 
     def test_sync_rejects_symlink_and_windows_reparse_junction(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
